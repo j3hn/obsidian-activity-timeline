@@ -78,7 +78,18 @@ describe("aggregate", () => {
 	it("filters and lists folders", () => {
 		const events = [ev({ path: "A/B/c.md" }), ev({ path: "A/d.md", kind: "capture" })];
 		expect(filterEvents(events, { folder: "A/B" })).toHaveLength(1);
-		expect(filterEvents(events, { group: "captures" })).toHaveLength(1);
+		expect(filterEvents(events, { groups: ["captures"] })).toHaveLength(1);
 		expect(listFolders(events).map((f) => f.path)).toEqual(["A", "A/B"]);
+	});
+
+	it("combines several groups and extra predicates", () => {
+		const events = [
+			ev({ path: "A/B/c.md", kind: "note-created" }),
+			ev({ path: "A/d.md", kind: "capture" }),
+			ev({ path: "A/e.md", kind: "task-completed" }),
+		];
+		expect(filterEvents(events, { groups: ["notes", "captures"] })).toHaveLength(2);
+		expect(filterEvents(events, { groups: [] })).toHaveLength(3);
+		expect(filterEvents(events, { groups: ["tasks"], matches: (e) => e.path.includes("e") })).toHaveLength(1);
 	});
 });

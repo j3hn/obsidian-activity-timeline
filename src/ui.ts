@@ -1,11 +1,19 @@
 import type { DayGroup, FolderOption, HeatCell } from "./aggregate";
 import { folderOf } from "./aggregate";
 import { extensionOf } from "./classify";
-import type { ActivityEvent, EventKind, Group, Period } from "./types";
+import type { ActivityEvent, CustomFilter, EventKind, Group, Period, TaskKind } from "./types";
+
+export interface CustomChip {
+	filter: CustomFilter;
+	active: boolean;
+}
 
 export interface ViewModel {
 	period: Period;
-	group: Group;
+	groups: Group[];
+	taskKinds: TaskKind[];
+	custom: CustomChip[];
+	sidebarHidden: boolean;
 	folder: string;
 	rangeLabel: string;
 	/** The shown period contains today. */
@@ -24,7 +32,11 @@ export interface Handlers {
 	setPeriod(p: Period): void;
 	shift(dir: 1 | -1): void;
 	goToday(): void;
-	setGroup(g: Group): void;
+	toggleGroup(g: Group): void;
+	toggleTaskKind(k: TaskKind): void;
+	toggleCustom(id: string): void;
+	clearFilters(): void;
+	toggleSide(): void;
 	setFolder(f: string): void;
 	pickDay(d: Date): void;
 	openEvent(e: ActivityEvent, newPane: boolean): void;
@@ -41,11 +53,16 @@ const PERIODS: [Period, string][] = [
 ];
 
 const GROUPS: [Group, string][] = [
-	["all", "All"],
 	["notes", "Notes"],
 	["tasks", "Tasks"],
 	["captures", "Captures"],
 	["files", "Canvas & snippets"],
+];
+
+const TASK_FILTERS: [TaskKind, string, string][] = [
+	["completed", "Completed", "Tasks ticked off"],
+	["added", "Open", "New tasks that are not done yet"],
+	["killed", "Dropped", "Tasks marked [-]"],
 ];
 
 const BARS: [EventKind, string][] = [
@@ -53,7 +70,8 @@ const BARS: [EventKind, string][] = [
 	["note-created", "Notes created"],
 	["capture", "Captures"],
 	["task-completed", "Tasks completed"],
-	["task-killed", "Tasks killed"],
+	["task-added", "Tasks opened"],
+	["task-killed", "Tasks dropped"],
 	["file-changed", "Canvas & snippets"],
 ];
 
@@ -81,7 +99,9 @@ function kindLabel(e: ActivityEvent): string {
 		case "task-completed":
 			return "Task completed";
 		case "task-killed":
-			return "Task killed";
+			return "Task dropped";
+		case "task-added":
+			return "Task added";
 		case "file-changed":
 			return `${fileLabel(e.path)} ${e.created ? "created" : "edited"}`;
 	}
@@ -99,6 +119,8 @@ function kindIcon(e: ActivityEvent): string {
 			return "check";
 		case "task-killed":
 			return "x";
+		case "task-added":
+			return "circle-plus";
 		case "file-changed":
 			return extensionOf(e.path) === "canvas" ? "layout-dashboard" : "file-code";
 	}
@@ -135,6 +157,7 @@ function plural(n: number, one: string, many: string): string {
 
 export function render(root: HTMLElement, vm: ViewModel, h: Handlers, icon: IconFn): void {
 	root.empty();
+	root.toggleClass("is-side-hidden", vm.sidebarHidden);
 	const main = root.createDiv({ cls: "at-main" });
 	const side = root.createDiv({ cls: "at-side" });
 	renderMain(main, vm, h, icon);
@@ -154,6 +177,16 @@ function renderMain(el: HTMLElement, vm: ViewModel, h: Handlers, icon: IconFn): 
 		b.addEventListener("click", () => h.setPeriod(p));
 	}
 
+	const sideBtn = controls.createEl("button", {
+		cls: "at-side-toggle",
+		attr: {
+			"aria-label": vm.sidebarHidden ? "Show the summary panel" : "Hide the summary panel",
+			"aria-pressed": String(!vm.sidebarHidden),
+		},
+	});
+	icon(sideBtn, vm.sidebarHidden ? "chevrons-left" : "chevrons-right");
+	sideBtn.addEventListener("click", () => h.toggleSide());
+
 	const nav = el.createDiv({ cls: "at-nav" });
 	const prev = nav.createEl("button", { cls: "at-nav-btn", attr: { "aria-label": "Previous period" } });
 	icon(prev, "chevron-left");
@@ -166,12 +199,40 @@ function renderMain(el: HTMLElement, vm: ViewModel, h: Handlers, icon: IconFn): 
 	if (vm.isCurrent) today.setAttribute("disabled", "true");
 	today.addEventListener("click", () => h.goToday());
 
-	const chips = el.createDiv({ cls: "at-chips", attr: { role: "group" } });
+	const chips = el.createDiv({ cls: "at-chips", attr: { role: "group", "aria-label": "Filters" } });
+	const cleared = vm.groups.length === 0 && !vm.custom.some((c) => c.active);
+	const all = chips.createEl("button", { cls: "at-chip", text: "All" });
+	if (cleared) all.addClass("is-active");
+	all.setAttribute("aria-pressed", String(cleared));
+	all.addEventListener("click", () => h.clearFilters());
+
 	for (const [g, label] of GROUPS) {
+		const active = vm.groups.includes(g);
 		const c = chips.createEl("button", { cls: "at-chip", text: label });
-		if (g === vm.group) c.addClass("is-active");
-		c.setAttribute("aria-pressed", String(g === vm.group));
-		c.addEventListener("click", () => h.setGroup(g));
+		if (active) c.addClass("is-active");
+		c.setAttribute("aria-pressed", String(active));
+		c.addEventListener("click", () => h.toggleGroup(g));
+	}
+
+	for (const chip of vm.custom) {
+		const c = chips.createEl("button", { cls: "at-chip at-chip-custom" });
+		if (chip.filter.icon) icon(c, chip.filter.icon);
+		c.createSpan({ text: chip.filter.name || "Filter" });
+		if (chip.active) c.addClass("is-active");
+		c.setAttribute("aria-pressed", String(chip.active));
+		c.addEventListener("click", () => h.toggleCustom(chip.filter.id));
+	}
+
+	if (vm.groups.includes("tasks")) {
+		const sub = el.createDiv({ cls: "at-subchips", attr: { role: "group", "aria-label": "Which tasks" } });
+		sub.createSpan({ cls: "at-subchips-label", text: "Tasks:" });
+		for (const [kind, label, tip] of TASK_FILTERS) {
+			const active = vm.taskKinds.includes(kind);
+			const b = sub.createEl("button", { cls: "at-subchip", text: label, attr: { "aria-pressed": String(active) } });
+			b.setAttribute("aria-label", tip);
+			if (active) b.addClass("is-active");
+			b.addEventListener("click", () => h.toggleTaskKind(kind));
+		}
 	}
 
 	const list = el.createDiv({ cls: "at-list" });
@@ -293,10 +354,9 @@ function renderSide(el: HTMLElement, vm: ViewModel, h: Handlers): void {
 		const depth = f.path ? f.path.split("/").length - 1 : 0;
 		const opt = select.createEl("option", {
 			value: f.path,
-			text: f.path ? `${"  ".repeat(depth)}${f.path.slice(folderOf(f.path).length ? folderOf(f.path).length + 1 : 0)}` : "All folders",
+			text: f.path ? `${"  ".repeat(depth)}${f.path.slice(folderOf(f.path).length ? folderOf(f.path).length + 1 : 0)}` : "All folders",
 		});
 		if (f.path === vm.folder) opt.selected = true;
 	}
 	select.addEventListener("change", () => h.setFolder(select.value));
 }
-

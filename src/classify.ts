@@ -16,6 +16,8 @@ export interface ClassifyContext {
 	rules: CaptureRule[];
 	extensions: string[];
 	excluded: string[];
+	/** Record task-added events for new open tasks. */
+	openTasks?: boolean;
 }
 
 const TASK_RE = /^\s*(?:[-*+]|\d+[.)])\s+\[(.)\]\s+(.*)$/;
@@ -91,7 +93,7 @@ function collectTasks(lines: DiffLine[]): TaskLine[] {
 }
 
 interface TaskTransition {
-	kind: "task-completed" | "task-killed";
+	kind: "task-completed" | "task-killed" | "task-added";
 	task: TaskLine;
 	from?: string;
 }
@@ -102,7 +104,7 @@ interface TaskScan {
 	consumedRemoved: Set<number>;
 }
 
-function scanTasks(diff: LineDiff): TaskScan {
+function scanTasks(diff: LineDiff, openTasks: boolean): TaskScan {
 	const added = collectTasks(diff.added);
 	const removed = collectTasks(diff.removed);
 	const usedRemoved = new Set<number>();
@@ -114,12 +116,14 @@ function scanTasks(diff: LineDiff): TaskScan {
 		if (r) usedRemoved.add(r.idx);
 		const to = statusClass(a.status);
 		// a task line is "activity of its own" when matched to a removed line or closed;
-		// a brand new open task stays a plain note edit
-		if (r || to === "done" || to === "killed") consumedAdded.add(a.idx);
+		// a brand new open task stays a plain note edit unless open-task events are on
+		const isNew = openTasks && !r && to === "open";
+		if (r || to === "done" || to === "killed" || isNew) consumedAdded.add(a.idx);
 		const from = r ? statusClass(r.status) : null;
 		if (from === to) continue; // moved or reworded, status unchanged
 		if (to === "done") transitions.push({ kind: "task-completed", task: a, from: r?.status });
 		else if (to === "killed") transitions.push({ kind: "task-killed", task: a, from: r?.status });
+		else if (isNew) transitions.push({ kind: "task-added", task: a, from: undefined });
 	}
 
 	const consumedRemoved = new Set<number>(usedRemoved);
@@ -226,7 +230,7 @@ export function buildEvents(change: FileChange, ctx: ClassifyContext): ActivityE
 
 	if (!change.diff) return [mk("note-edited", "", {})];
 
-	const { transitions, consumedAdded, consumedRemoved } = scanTasks(change.diff);
+	const { transitions, consumedAdded, consumedRemoved } = scanTasks(change.diff, ctx.openTasks === true);
 	const events: ActivityEvent[] = [];
 	const seen = new Map<string, number>();
 	for (const tr of transitions) {
