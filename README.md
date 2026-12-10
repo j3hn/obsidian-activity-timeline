@@ -1,5 +1,9 @@
 # Activity Timeline
 
+> **This fork** (`j3hn`) adds a compact layout, a collapsible summary panel,
+> accumulative filter chips, user-defined filter chips and task sub-filters. See
+> [CUSTOM.md](CUSTOM.md) for the list and for how to merge upstream releases.
+
 **English** · [Русский](README.ru.md)
 
 > **Credit.** This plugin is built on the idea and the mockup by [u/thecroissantproject](https://www.reddit.com/user/thecroissantproject/), from their post [Comprehensive historical timeline of my actions across Obsidian?](https://www.reddit.com/r/ObsidianMD/comments/1wz07ws/comprehensive_historical_timeline_of_my_actions/) on r/ObsidianMD. The design, the event types and the layout come from that mockup. I only wrote the code. I am not affiliated with them.
