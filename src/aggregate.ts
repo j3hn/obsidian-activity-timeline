@@ -142,6 +142,7 @@ export function countByKind(events: ActivityEvent[]): Record<EventKind, number> 
 	const out: Record<EventKind, number> = {
 		"note-created": 0,
 		"note-edited": 0,
+		"note-deleted": 0,
 		capture: 0,
 		"task-completed": 0,
 		"task-killed": 0,

@@ -222,10 +222,27 @@ export function buildEvents(change: FileChange, ctx: ClassifyContext): ActivityE
 		const added = change.diff?.added ?? [];
 		const excerpt = buildExcerpt(added, titleOf(path));
 		const rule = matchCaptureRule(path, ctx.rules);
-		if (rule) {
-			return [mk("capture", "", { source: rule.name, icon: rule.icon, excerpt, line: 1 })];
+		const first = rule
+			? mk("capture", "", { source: rule.name, icon: rule.icon, excerpt, line: 1 })
+			: mk("note-created", "", { excerpt, line: 1 });
+		if (!ctx.openTasks) return [first];
+		// a note usually arrives with its tasks; record each open one
+		const out = [first];
+		const seenCreated = new Map<string, number>();
+		for (const t of collectTasks(added)) {
+			if (statusClass(t.status) !== "open") continue;
+			const n = seenCreated.get(t.key) ?? 0;
+			seenCreated.set(t.key, n + 1);
+			out.push(
+				mk("task-added", `${t.key}#${n}`, {
+					title: cleanInline(t.body, 140).replace(/^(?:[\s✅✓✔]|\u2611|\uFE0F)+/u, ""),
+					task: t.key,
+					to: t.status,
+					line: t.line,
+				}),
+			);
 		}
-		return [mk("note-created", "", { excerpt, line: 1 })];
+		return out;
 	}
 
 	if (!change.diff) return [mk("note-edited", "", {})];

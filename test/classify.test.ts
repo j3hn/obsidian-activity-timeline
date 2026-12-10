@@ -61,6 +61,14 @@ describe("tasks", () => {
 		expect(ev.map((e) => e.kind)).toEqual(["task-added"]);
 		expect(ev[0].title).toBe("Brand new open task");
 	});
+	it("records open tasks in a newly created note", () => {
+		const ev = buildEvents(mkChange("Daily/2026-12-10.md", null, "# Today\n- [ ] One\n- [x] Two\n", true), {
+			...ctx,
+			openTasks: true,
+		});
+		expect(ev.map((e) => e.kind)).toEqual(["note-created", "task-added"]);
+		expect(ev[1].title).toBe("One");
+	});
 	it("emits both task and note events when prose also changed", () => {
 		const ev = buildEvents(mkChange("Tasks/a.md", "intro\n- [ ] Do the thing now\n", "intro changed\n- [x] Do the thing now\n"), ctx);
 		expect(ev.map((e) => e.kind).sort()).toEqual(["note-edited", "task-completed"]);

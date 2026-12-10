@@ -232,6 +232,47 @@
 	margin-top: 12px;
 }
 
+.at-filterbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-top: 12px;
+}
+
+.at-filterbar .at-chips {
+	margin-top: 0;
+}
+
+.at-query {
+	width: 180px;
+	height: 26px;
+	padding: 0 10px;
+	border-radius: 999px;
+	border: 1px solid var(--at-border);
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+}
+
+.at-query:focus {
+	border-color: var(--at-purple);
+	outline: none;
+	box-shadow: none;
+}
+
+.at-query::placeholder {
+	color: var(--text-faint);
+}
+
+.view-content.at-view button.at-chip.at-chip-end {
+	margin-left: auto;
+}
+
+.view-content.at-view button.at-chip-add {
+	padding: 3px 7px;
+}
+
 .view-content.at-view button.at-chip {
 	all: unset;
 	box-sizing: border-box;
@@ -409,6 +450,9 @@
 }
 .at-k-task-added {
 	--at-color: var(--at-blue);
+}
+.at-k-note-deleted {
+	--at-color: var(--color-red, #d9534f);
 }
 .at-k-file-changed {
 	--at-color: var(--at-neutral);

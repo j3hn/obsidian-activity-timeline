@@ -1,6 +1,7 @@
 export type EventKind =
 	| "note-created"
 	| "note-edited"
+	| "note-deleted"
 	| "capture"
 	| "task-completed"
 	| "task-killed"
@@ -114,7 +115,7 @@ export type TaskKind = "completed" | "killed" | "added";
 
 export const GROUP_KINDS: Record<Group, EventKind[] | null> = {
 	all: null,
-	notes: ["note-created", "note-edited"],
+	notes: ["note-created", "note-edited", "note-deleted"],
 	tasks: ["task-completed", "task-killed", "task-added"],
 	captures: ["capture"],
 	files: ["file-changed"],
@@ -129,6 +130,7 @@ export const TASK_KIND_EVENTS: Record<TaskKind, EventKind> = {
 export const ALL_KINDS: EventKind[] = [
 	"note-created",
 	"note-edited",
+	"note-deleted",
 	"capture",
 	"task-completed",
 	"task-killed",
