@@ -268,10 +268,20 @@ export class TimelineView extends ItemView {
 		},
 		openSettings: () => {
 			const app = this.app as unknown as {
-				setting?: { open(): void; openTabById(id: string): void };
+				commands?: { executeCommandById(id: string): boolean };
+				setting?: { open?(): void; openTabById(id: string): void };
 			};
-			app.setting?.open();
-			app.setting?.openTabById(this.plugin.manifest.id);
+			try {
+				if (typeof app.setting?.open === "function") {
+					app.setting.open();
+					app.setting.openTabById(this.plugin.manifest.id);
+					return;
+				}
+				app.commands?.executeCommandById("app:open-settings");
+				window.setTimeout(() => app.setting?.openTabById(this.plugin.manifest.id), 50);
+			} catch (err) {
+				console.error("Activity timeline: could not open the settings tab", err);
+			}
 		},
 		toggleSide: () => {
 			this.plugin.settings.sidebarCollapsed = !this.plugin.settings.sidebarCollapsed;

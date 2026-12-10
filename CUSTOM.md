@@ -26,8 +26,11 @@ The script builds and copies `main.js`, `manifest.json` and `styles.css` into
 ## Keeping it from being overwritten
 
 Do not add this plugin to BRAT through another repository, and do not update it from the
-community list: both replace `main.js`. Either install from this repository's own releases,
-or run `./scripts/install.sh` after changing something.
+community list: both replace `main.js`. Install it from this repository's own releases
+(`j3hn/obsidian-activity-timeline`), or run `./scripts/install.sh` after changing something.
+
+The **+** chip in the filter row opens **Settings → Activity Timeline**, where the custom
+filter chips are edited.
 
 ## Merging upstream
 
