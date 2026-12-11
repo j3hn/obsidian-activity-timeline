@@ -95,7 +95,7 @@ export class LiveRecorder {
 			const ts = Date.now();
 			this.deps.store.add([
 				{
-					id: `live:del:${ts}|${file.path}`,
+					id: `note-deleted|${file.path}`,
 					ts,
 					kind: "note-deleted",
 					path: file.path,

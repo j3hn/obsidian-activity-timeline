@@ -11,6 +11,8 @@ This is a fork of [abbsol/obsidian-activity-timeline](https://github.com/abbsol/
 | User-defined filter chips (tag / folder / text in path or title) | `src/types.ts`, `src/settings.ts`, `src/view.ts`, `src/ui.ts` |
 | Tasks filter has Completed / Open / Dropped sub-filters | `src/ui.ts`, `src/types.ts` |
 | New open tasks are recorded as `task-added` events (setting: Show new open tasks) | `src/classify.ts`, `src/settings.ts` |
+| Closing a task replaces its "added" card, so a card always shows the task's current state | `src/store.ts` |
+| Created / deleted / task events use ids that do not depend on when they were seen, and old duplicates are collapsed on load | `src/classify.ts`, `src/store.ts` |
 
 ## Installing
 

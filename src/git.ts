@@ -235,7 +235,7 @@ export async function importGitHistory(opts: {
 				if (!isTracked(f.path, ctx)) continue;
 				result.events += store.add([
 					{
-						id: `git:${commit.sha}|note-deleted|${f.path}`,
+						id: `note-deleted|${f.path}`,
 						ts: commit.ts,
 						kind: "note-deleted",
 						path: f.path,

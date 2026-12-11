@@ -124,6 +124,7 @@ function scanTasks(diff: LineDiff, openTasks: boolean): TaskScan {
 		if (to === "done") transitions.push({ kind: "task-completed", task: a, from: r?.status });
 		else if (to === "killed") transitions.push({ kind: "task-killed", task: a, from: r?.status });
 		else if (isNew) transitions.push({ kind: "task-added", task: a, from: undefined });
+		else if (r && to === "open") transitions.push({ kind: "task-added", task: a, from: r.status });
 	}
 
 	const consumedRemoved = new Set<number>(usedRemoved);
@@ -203,8 +204,22 @@ export function buildEvents(change: FileChange, ctx: ClassifyContext): ActivityE
 	if (!isTracked(path, ctx)) return [];
 
 	const base = { ts, path, origin };
+	const day = new Date(ts);
+	const dayKey = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
 	const mk = (kind: ActivityEvent["kind"], suffix: string, extra: Partial<ActivityEvent>): ActivityEvent => ({
 		id: `${idSeed}|${kind}|${path}|${suffix}`,
+		kind,
+		title: titleOf(path),
+		...base,
+		...extra,
+	});
+	/**
+	 * Created, deleted and task events describe the file or the task, not one edit, so their id
+	 * must not depend on the moment they were seen. Otherwise a rescan of the same uncommitted
+	 * file (or a sync from another device) records the same fact again.
+	 */
+	const mkStable = (kind: ActivityEvent["kind"], key: string, extra: Partial<ActivityEvent>): ActivityEvent => ({
+		id: kind === "task-added" ? `${kind}|${path}|${key}` : `${kind}|${path}|${key}|${dayKey}`,
 		kind,
 		title: titleOf(path),
 		...base,
@@ -223,18 +238,15 @@ export function buildEvents(change: FileChange, ctx: ClassifyContext): ActivityE
 		const excerpt = buildExcerpt(added, titleOf(path));
 		const rule = matchCaptureRule(path, ctx.rules);
 		const first = rule
-			? mk("capture", "", { source: rule.name, icon: rule.icon, excerpt, line: 1 })
-			: mk("note-created", "", { excerpt, line: 1 });
+			? mkStable("capture", "", { source: rule.name, icon: rule.icon, excerpt, line: 1 })
+			: mkStable("note-created", "", { excerpt, line: 1 });
 		if (!ctx.openTasks) return [first];
 		// a note usually arrives with its tasks; record each open one
 		const out = [first];
-		const seenCreated = new Map<string, number>();
 		for (const t of collectTasks(added)) {
 			if (statusClass(t.status) !== "open") continue;
-			const n = seenCreated.get(t.key) ?? 0;
-			seenCreated.set(t.key, n + 1);
 			out.push(
-				mk("task-added", `${t.key}#${n}`, {
+				mkStable("task-added", t.key, {
 					title: cleanInline(t.body, 140).replace(/^(?:[\s✅✓✔]|\u2611|\uFE0F)+/u, ""),
 					task: t.key,
 					to: t.status,
@@ -249,12 +261,9 @@ export function buildEvents(change: FileChange, ctx: ClassifyContext): ActivityE
 
 	const { transitions, consumedAdded, consumedRemoved } = scanTasks(change.diff, ctx.openTasks === true);
 	const events: ActivityEvent[] = [];
-	const seen = new Map<string, number>();
 	for (const tr of transitions) {
-		const n = seen.get(tr.task.key) ?? 0;
-		seen.set(tr.task.key, n + 1);
 		events.push(
-			mk(tr.kind, `${tr.task.key}#${n}`, {
+			mkStable(tr.kind, tr.task.key, {
 				title: cleanInline(tr.task.body, 140).replace(/^(?:[\s✅✓✔]|\u2611|\uFE0F)+/u, ""),
 				task: tr.task.key,
 				from: tr.from,
