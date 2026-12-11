@@ -1,9 +1,11 @@
 export type EventKind =
 	| "note-created"
 	| "note-edited"
+	| "note-deleted"
 	| "capture"
 	| "task-completed"
 	| "task-killed"
+	| "task-added"
 	| "file-changed";
 
 export type Origin = "live" | "git";
@@ -45,6 +47,20 @@ export interface CaptureRule {
 	icon: string;
 }
 
+/** A user-defined filter shown next to All / Notes / Tasks. */
+export interface CustomFilter {
+	id: string;
+	name: string;
+	/** Tag without the leading #, for example project/website. Empty matches everything. */
+	tag: string;
+	/** Folder prefix. */
+	folder: string;
+	/** Case-insensitive text that the path or title must contain. */
+	match: string;
+	/** Lucide icon name. */
+	icon: string;
+}
+
 export interface ActivitySettings {
 	groupSeconds: number;
 	mergeMinutes: number;
@@ -62,6 +78,12 @@ export interface ActivitySettings {
 	weekStartsOnMonday: boolean;
 	/** Keep notes in memory so changes made outside the editor can be diffed. */
 	preloadNotes: boolean;
+	/** Record a task-added event when a new open task appears. */
+	openTaskEvents: boolean;
+	/** The right-hand sidebar is hidden. */
+	sidebarCollapsed: boolean;
+	/** Extra filter chips the user defined. */
+	customFilters: CustomFilter[];
 	/** Commit time (ms) up to which git history has been imported. */
 	gitImportedUntil: number;
 }
@@ -80,16 +102,42 @@ export const DEFAULT_SETTINGS: ActivitySettings = {
 	gitMaxFilesPerCommit: 300,
 	weekStartsOnMonday: true,
 	preloadNotes: true,
+	openTaskEvents: true,
+	sidebarCollapsed: false,
+	customFilters: [],
 	gitImportedUntil: 0,
 };
 
 export type Period = "day" | "week" | "month" | "year";
 export type Group = "all" | "notes" | "tasks" | "captures" | "files";
+/** Which task outcomes the Tasks filter shows. */
+export type TaskKind = "completed" | "killed" | "added";
 
 export const GROUP_KINDS: Record<Group, EventKind[] | null> = {
 	all: null,
-	notes: ["note-created", "note-edited"],
-	tasks: ["task-completed", "task-killed"],
+	notes: ["note-created", "note-edited", "note-deleted"],
+	tasks: ["task-completed", "task-killed", "task-added"],
 	captures: ["capture"],
 	files: ["file-changed"],
 };
+
+export const TASK_KIND_EVENTS: Record<TaskKind, EventKind> = {
+	completed: "task-completed",
+	killed: "task-killed",
+	added: "task-added",
+};
+
+export const ALL_KINDS: EventKind[] = [
+	"note-created",
+	"note-edited",
+	"note-deleted",
+	"capture",
+	"task-completed",
+	"task-killed",
+	"task-added",
+	"file-changed",
+];
+
+export function isTaskKind(kind: EventKind): boolean {
+	return kind === "task-completed" || kind === "task-killed" || kind === "task-added";
+}

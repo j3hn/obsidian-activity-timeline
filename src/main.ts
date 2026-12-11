@@ -84,6 +84,7 @@ export default class ActivityTimelinePlugin extends Plugin {
 			rules: this.settings.captureRules,
 			extensions: this.settings.fileExtensions,
 			excluded: this.settings.excludedFolders,
+			openTasks: this.settings.openTaskEvents,
 		};
 	}
 

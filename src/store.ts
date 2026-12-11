@@ -31,9 +31,25 @@ function groupOf(kind: EventKind): DedupeGroup {
 const DEDUPE_BEFORE_MS = 15 * 60_000;
 const DEDUPE_AFTER_MS = 2 * 60_000;
 
+/** Facts about a file or a task rather than about one edit: only one of each may exist. */
+function stableKey(ev: ActivityEvent): string | null {
+	switch (ev.kind) {
+		case "note-created":
+		case "capture":
+		case "note-deleted":
+			return `${ev.kind}|${ev.path}`;
+		case "task-added":
+			return `task-added|${ev.path}|${ev.task ?? ev.title}`;
+		default:
+			return null;
+	}
+}
+
 export class EventStore {
 	private events = new Map<string, ActivityEvent>();
 	private byPath = new Map<string, ActivityEvent[]>();
+	/** stable key -> id, so a repeated fact replaces the stored one instead of adding a row. */
+	private stable = new Map<string, string>();
 	private sorted: ActivityEvent[] | null = null;
 	private listeners = new Set<() => void>();
 	private pendingLines: string[] = [];
@@ -49,6 +65,7 @@ export class EventStore {
 		const raw = await this.storage.read();
 		this.events.clear();
 		this.byPath.clear();
+		this.stable.clear();
 		this.sorted = null;
 		this.lineCount = 0;
 		if (!raw) return;
@@ -65,11 +82,75 @@ export class EventStore {
 			}
 		}
 		if (this.lineCount > this.events.size * 2 + 200) await this.compact();
+		this.dedupeLoaded();
+	}
+
+	/**
+	 * Older builds keyed created and task events by the moment they were seen, so a rescan of the
+	 * same uncommitted file stored the same fact again. Collapse those duplicates on load.
+	 */
+	private dedupeLoaded(): void {
+		const events = [...this.events.values()].sort((a, b) => a.ts - b.ts);
+		const seen = new Set<string>();
+		const dupes: string[] = [];
+		const closedAt = new Map<string, number>();
+		for (const ev of events) {
+			if (ev.kind === "task-completed" || ev.kind === "task-killed") {
+				const key = `task|${ev.path}|${ev.task ?? ev.title}`;
+				closedAt.set(key, Math.max(closedAt.get(key) ?? 0, ev.ts));
+			}
+		}
+		for (const ev of events) {
+			const key = stableKey(ev);
+			if (key) {
+				if (seen.has(key)) dupes.push(ev.id);
+				else seen.add(key);
+			}
+			// a task that was closed after it was added should not keep both cards
+			if (ev.kind === "task-added") {
+				const closed = closedAt.get(`task|${ev.path}|${ev.task ?? ev.title}`);
+				if (closed !== undefined && closed >= ev.ts) dupes.push(ev.id);
+			}
+		}
+		for (const id of dupes) {
+			if (this.unindex(id)) this.persistLine(JSON.stringify({ id, deleted: true }));
+		}
+		this.rebuildStable();
+	}
+
+	/** The stable index has to survive removals: unindexing the holder would free its key. */
+	private rebuildStable(): void {
+		this.stable.clear();
+		for (const ev of this.events.values()) {
+			const key = stableKey(ev);
+			if (key) this.stable.set(key, ev.id);
+		}
+	}
+
+	/** A task that gets closed replaces its "added" card: the timeline shows the current state. */
+	private supersedeAdded(ev: ActivityEvent): void {
+		if (ev.kind !== "task-completed" && ev.kind !== "task-killed") return;
+		const list = this.byPath.get(ev.path);
+		if (!list) return;
+		for (const x of [...list]) {
+			if (x.kind !== "task-added" || x.task !== ev.task) continue;
+			if (this.unindex(x.id)) this.persistLine(JSON.stringify({ id: x.id, deleted: true }));
+		}
+	}
+
+	/** Keeps the first event per fact (created, deleted, task-added) when a rescan sees it again. */
+	private shouldAdd(ev: ActivityEvent): boolean {
+		const key = stableKey(ev);
+		if (!key) return true;
+		const existing = this.stable.get(key);
+		return !existing || existing === ev.id;
 	}
 
 	private index(ev: ActivityEvent): void {
 		const prev = this.events.get(ev.id);
 		this.events.set(ev.id, ev);
+		const key = stableKey(ev);
+		if (key) this.stable.set(key, ev.id);
 		this.sorted = null;
 		let list = this.byPath.get(ev.path);
 		if (!list) {
@@ -89,6 +170,8 @@ export class EventStore {
 		const ev = this.events.get(id);
 		if (!ev) return false;
 		this.events.delete(id);
+		const key = stableKey(ev);
+		if (key && this.stable.get(key) === id) this.stable.delete(key);
 		this.sorted = null;
 		const list = this.byPath.get(ev.path);
 		if (list) {
@@ -115,10 +198,13 @@ export class EventStore {
 		}
 		for (const ev of events) {
 			if (this.events.has(ev.id) || this.coveredByLive(ev)) continue;
+			if (!this.shouldAdd(ev)) continue;
+			this.supersedeAdded(ev);
 			this.index(ev);
 			this.persist(ev);
 			changed++;
 		}
+		this.rebuildStable();
 		if (changed > 0) this.emit();
 		return changed;
 	}
@@ -155,6 +241,7 @@ export class EventStore {
 	async clear(): Promise<void> {
 		this.events.clear();
 		this.byPath.clear();
+		this.stable.clear();
 		this.sorted = null;
 		this.pendingLines = [];
 		await this.flushing;
@@ -187,13 +274,15 @@ export class EventStore {
 	 * Edits of the same note within `mergeMs` collapse into one session;
 	 * a git event is dropped when a live event already covers the same thing.
 	 */
-	add(events: ActivityEvent[]): number {
+		add(events: ActivityEvent[]): number {
 		let stored = 0;
 		for (const ev of events) {
 			if (this.events.has(ev.id)) continue;
 			if (ev.origin === "git" && this.coveredByLive(ev)) continue;
 			const merged = ev.kind === "note-edited" && !ev.approx ? this.mergeEdit(ev) : null;
 			const final = merged ?? ev;
+			if (!this.shouldAdd(final)) continue;
+			this.supersedeAdded(final);
 			this.index(final);
 			this.persist(final);
 			stored++;

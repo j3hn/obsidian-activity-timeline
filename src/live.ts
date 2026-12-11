@@ -1,5 +1,5 @@
 import { Plugin, TAbstractFile, TFile } from "obsidian";
-import { buildEvents, ClassifyContext, extensionOf, isTracked } from "./classify";
+import { buildEvents, ClassifyContext, extensionOf, isTracked, titleOf } from "./classify";
 import { lineDiff, LineDiff } from "./linediff";
 import type { EventStore } from "./store";
 import type { ActivitySettings } from "./types";
@@ -40,7 +40,7 @@ export class LiveRecorder {
 		workspace.onLayoutReady(() => {
 			this.plugin.registerEvent(vault.on("create", (f) => this.touch(f, true)));
 			this.plugin.registerEvent(vault.on("modify", (f) => this.touch(f, false)));
-			this.plugin.registerEvent(vault.on("delete", (f) => this.forget(f.path)));
+			this.plugin.registerEvent(vault.on("delete", (f) => this.deleted(f)));
 			this.plugin.registerEvent(vault.on("rename", (f, oldPath) => this.rename(f, oldPath)));
 			this.plugin.registerEvent(
 				workspace.on("file-open", (f) => {
@@ -87,6 +87,24 @@ export class LiveRecorder {
 		if (p) window.clearTimeout(p.timer);
 		this.pending.delete(path);
 		this.dropSnapshot(path);
+	}
+
+	/** A deleted note is activity of its own; the file is gone, so keep only path and title. */
+	private deleted(file: TAbstractFile): void {
+		if (file instanceof TFile && isTracked(file.path, this.deps.context())) {
+			const ts = Date.now();
+			this.deps.store.add([
+				{
+					id: `note-deleted|${file.path}`,
+					ts,
+					kind: "note-deleted",
+					path: file.path,
+					title: titleOf(file.path),
+					origin: "live",
+				},
+			]);
+		}
+		this.forget(file.path);
 	}
 
 	private rename(file: TAbstractFile, oldPath: string): void {

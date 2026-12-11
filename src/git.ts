@@ -1,6 +1,6 @@
 import { execFile, spawn } from "child_process";
 import { createInterface } from "readline";
-import { buildEvents, ClassifyContext } from "./classify";
+import { buildEvents, ClassifyContext, isTracked, titleOf } from "./classify";
 import type { DiffLine } from "./linediff";
 import type { EventStore } from "./store";
 
@@ -231,7 +231,20 @@ export async function importGitHistory(opts: {
 		result.commits++;
 		result.lastTs = Math.max(result.lastTs, commit.ts);
 		for (const f of commit.files) {
-			if (f.deleted) continue;
+			if (f.deleted) {
+				if (!isTracked(f.path, ctx)) continue;
+				result.events += store.add([
+					{
+						id: `note-deleted|${f.path}`,
+						ts: commit.ts,
+						kind: "note-deleted",
+						path: f.path,
+						title: titleOf(f.path),
+						origin: "git",
+					},
+				]);
+				continue;
+			}
 			const events = buildEvents(
 				{
 					path: f.path,

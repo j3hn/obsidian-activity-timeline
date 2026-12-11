@@ -74,9 +74,14 @@ export function folderOf(path: string): string {
 export interface Filter {
 	from?: number;
 	to?: number;
-	group?: Group;
+	/** Any of these groups; empty or "all" means every kind. */
+	groups?: Group[];
+	/** Explicit kind list, takes precedence over groups when set. */
+	kinds?: EventKind[];
 	/** Folder prefix; empty means the whole vault. */
 	folder?: string;
+	/** Extra constraint, used for user-defined filter chips. */
+	matches?: (e: ActivityEvent) => boolean;
 }
 
 export function matchesFolder(path: string, folder: string): boolean {
@@ -84,14 +89,28 @@ export function matchesFolder(path: string, folder: string): boolean {
 	return path === folder || path.startsWith(folder + "/");
 }
 
+/** Kinds selected by a set of groups. Empty selection or "all" means every kind. */
+export function kindsForGroups(groups: Group[]): EventKind[] | null {
+	const picked = groups.filter((g) => g !== "all");
+	if (picked.length === 0) return null;
+	const out = new Set<EventKind>();
+	for (const g of picked) {
+		const kinds = GROUP_KINDS[g];
+		if (kinds === null) return null;
+		for (const k of kinds) out.add(k);
+	}
+	return [...out];
+}
+
 export function filterEvents(events: ActivityEvent[], f: Filter): ActivityEvent[] {
-	const kinds = f.group ? GROUP_KINDS[f.group] : null;
+	const kinds = f.kinds ?? (f.groups ? kindsForGroups(f.groups) : null);
 	return events.filter(
 		(e) =>
 			(f.from === undefined || e.ts >= f.from) &&
 			(f.to === undefined || e.ts < f.to) &&
 			(!kinds || kinds.includes(e.kind)) &&
-			(!f.folder || matchesFolder(e.path, f.folder)),
+			(!f.folder || matchesFolder(e.path, f.folder)) &&
+			(!f.matches || f.matches(e)),
 	);
 }
 
@@ -123,9 +142,11 @@ export function countByKind(events: ActivityEvent[]): Record<EventKind, number> 
 	const out: Record<EventKind, number> = {
 		"note-created": 0,
 		"note-edited": 0,
+		"note-deleted": 0,
 		capture: 0,
 		"task-completed": 0,
 		"task-killed": 0,
+		"task-added": 0,
 		"file-changed": 0,
 	};
 	for (const e of events) out[e.kind]++;

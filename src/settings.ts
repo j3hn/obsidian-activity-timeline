@@ -82,7 +82,6 @@ export class ActivityTimelineSettingTab extends PluginSettingTab {
 			cls: "setting-item-description",
 			text: "A new note whose path matches a rule is shown as a capture instead of a created note. An asterisk matches one path segment.",
 		});
-
 		s.captureRules.forEach((rule, i) => {
 			new Setting(containerEl)
 				.setName(`Rule ${i + 1}`)
@@ -128,6 +127,87 @@ export class ActivityTimelineSettingTab extends PluginSettingTab {
 		new Setting(containerEl).addButton((b) =>
 			b.setButtonText("Add rule").onClick(() => {
 				s.captureRules.push({ name: "", pattern: "", icon: "bookmark" });
+				save();
+				this.display();
+			}),
+		);
+
+		new Setting(containerEl).setName("Custom filters").setHeading();
+		containerEl.createEl("p", {
+			cls: "setting-item-description",
+			text: "Extra chips shown next to All, Notes and Tasks. Fill in a tag, a folder, text from the path or title, or any combination: a chip matches a note when every field you filled in matches. Click several chips at once to combine them.",
+		});
+
+		s.customFilters.forEach((filter, i) => {
+			new Setting(containerEl)
+				.setName(`Filter ${i + 1}`)
+				.addText((t) =>
+					t
+						.setPlaceholder("Name")
+						.setValue(filter.name)
+						.onChange((v) => {
+							filter.name = v;
+							save();
+						}),
+				)
+				.addText((t) =>
+					t
+						.setPlaceholder("Tag, e.g. project/work")
+						.setValue(filter.tag)
+						.onChange((v) => {
+							filter.tag = v.trim().replace(/^#/, "");
+							save();
+						}),
+				)
+				.addText((t) =>
+					t
+						.setPlaceholder("Folder, e.g. Projects/")
+						.setValue(filter.folder)
+						.onChange((v) => {
+							filter.folder = v.trim();
+							save();
+						}),
+				)
+				.addText((t) =>
+					t
+						.setPlaceholder("Text in path or title")
+						.setValue(filter.match)
+						.onChange((v) => {
+							filter.match = v;
+							save();
+						}),
+				)
+				.addText((t) =>
+					t
+						.setPlaceholder("Icon")
+						.setValue(filter.icon)
+						.onChange((v) => {
+							filter.icon = v.trim();
+							save();
+						}),
+				)
+				.addExtraButton((b) =>
+					b
+						.setIcon("trash")
+						.setTooltip("Remove filter")
+						.onClick(() => {
+							s.customFilters.splice(i, 1);
+							save();
+							this.display();
+						}),
+				);
+		});
+
+		new Setting(containerEl).addButton((b) =>
+			b.setButtonText("Add filter").onClick(() => {
+				s.customFilters.push({
+					id: `f${Date.now().toString(36)}`,
+					name: "",
+					tag: "",
+					folder: "",
+					match: "",
+					icon: "",
+				});
 				save();
 				this.display();
 			}),
@@ -209,6 +289,16 @@ export class ActivityTimelineSettingTab extends PluginSettingTab {
 			.addButton((b) => b.setButtonText("Import").onClick(() => void this.plugin.importGit(true)));
 
 		new Setting(containerEl).setName("Display").setHeading();
+
+		new Setting(containerEl)
+			.setName("Show new open tasks")
+			.setDesc("Records a task event when a new task is added and not ticked off. Turn off to only see completed and dropped tasks.")
+			.addToggle((t) =>
+				t.setValue(s.openTaskEvents).onChange((v) => {
+					s.openTaskEvents = v;
+					save();
+				}),
+			);
 
 		new Setting(containerEl).setName("First day of the week").addDropdown((d) =>
 			d

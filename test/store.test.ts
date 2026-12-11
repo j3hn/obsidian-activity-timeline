@@ -52,6 +52,27 @@ describe("EventStore", () => {
 		const s = new EventStore(new MemStorage(), { mergeMs: 0 });
 		expect(s.add([ev({ id: "same" }), ev({ id: "same" })])).toBe(1);
 	});
+	it("closing a task replaces its added card", () => {
+		const s = new EventStore(new MemStorage(), { mergeMs: 0 });
+		s.add([ev({ id: "task-added|a.md|buy milk", kind: "task-added", path: "a.md", task: "buy milk", ts: 1000 })]);
+		expect(s.all().map((e) => e.kind)).toEqual(["task-added"]);
+		s.add([ev({ id: "done", kind: "task-completed", path: "a.md", task: "buy milk", ts: 2000, from: " ", to: "x" })]);
+		expect(s.all().map((e) => e.kind)).toEqual(["task-completed"]);
+	});
+	it("collapses created and task-added duplicates left by older builds", async () => {
+		const st = new MemStorage();
+		const s = new EventStore(st, { mergeMs: 0 });
+		s.add([
+			ev({ id: "c1", kind: "note-created", path: "a.md", ts: 1000 }),
+			ev({ id: "c2", kind: "note-created", path: "a.md", ts: 5000 }),
+			ev({ id: "t1", kind: "task-added", path: "a.md", task: "x", ts: 1000 }),
+			ev({ id: "t2", kind: "task-added", path: "a.md", task: "x", ts: 6000 }),
+		]);
+		await s.whenIdle();
+		const s2 = new EventStore(st, { mergeMs: 0 });
+		await s2.load();
+		expect(s2.all().map((e) => e.id).sort()).toEqual(["c1", "t1"]);
+	});
 });
 
 describe("aggregate", () => {
@@ -78,7 +99,18 @@ describe("aggregate", () => {
 	it("filters and lists folders", () => {
 		const events = [ev({ path: "A/B/c.md" }), ev({ path: "A/d.md", kind: "capture" })];
 		expect(filterEvents(events, { folder: "A/B" })).toHaveLength(1);
-		expect(filterEvents(events, { group: "captures" })).toHaveLength(1);
+		expect(filterEvents(events, { groups: ["captures"] })).toHaveLength(1);
 		expect(listFolders(events).map((f) => f.path)).toEqual(["A", "A/B"]);
+	});
+
+	it("combines several groups and extra predicates", () => {
+		const events = [
+			ev({ path: "A/B/c.md", kind: "note-created" }),
+			ev({ path: "A/d.md", kind: "capture" }),
+			ev({ path: "A/e.md", kind: "task-completed" }),
+		];
+		expect(filterEvents(events, { groups: ["notes", "captures"] })).toHaveLength(2);
+		expect(filterEvents(events, { groups: [] })).toHaveLength(3);
+		expect(filterEvents(events, { groups: ["tasks"], matches: (e) => e.path.includes("e") })).toHaveLength(1);
 	});
 });
